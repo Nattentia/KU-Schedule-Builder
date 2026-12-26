@@ -20,7 +20,7 @@ KU-Schedule-Builder는 듣고 싶은 과목을 담기만 하면 **시간이 겹�
 - **플랜 B·C·D를 미리:** 후보를 `‹ ›`로 넘겨 보며 마음에 드는 것을 ♡로 저장해 두면, 신청 당일 실패해도 다음 시간표가 이미 준비되어 있습니다.
 - **떨어진 그 자리에서 바로 대체:** 시간표의 빈 칸을 누르면 그 시간에 다른 과목과 겹치지 않고 들을 수 있는 과목만 나옵니다. 칸을 누르면 같은 과목의 다른 분반·다른 시간으로 바로 바꿉니다.
 - **시험까지 함께:** 강의계획서를 읽어 중간·기말 날짜를 달력에 표시하고, 시험이 같은 날 겹치면 알려 줍니다. 확실하지 않은 날짜는 확실하다고 하지 않습니다.
-- **수강신청 기간에도 계획:** 신청 기간에도 과목조회의 ☆로 계속 담고 고칠 수 있습니다(학교 서버에 요청하지 않음).
+- **수강신청 기간에도 계획:** 신청 기간에도 과목조회의 ☆로 계속 담고 고칠 수 있습니다. 학교 서버가 느리거나 응답하지 않으면 받아 둔 목록으로 보여줍니다.
 
 ## 기능
 
@@ -76,7 +76,6 @@ KU-Schedule-Builder는 듣고 싶은 과목을 담기만 하면 **시간이 겹�
 ## 안전하게 만든 부분
 
 - **수강신청을 자동으로 하지 않습니다.** 계획만 세웁니다(자동 신청은 매크로로 간주돼 징계 대상이 될 수 있습니다).
-- **수강신청·정정 기간에는 학교 서버에 요청하지 않습니다.** 미리 받아 둔 정보로만 보여줍니다.
 - **로그인 정보를 받지 않습니다.** 학교 계정 비밀번호를 묻지도 저장하지도 않습니다.
 - **모든 데이터는 이 PC 브라우저에만 저장됩니다.** 외부 서버로 보내는 것이 없습니다.
 - 학교 사이트는 읽기만 하고, 요청은 하나씩 간격을 두고 캐시를 먼저 씁니다. 강의계획서 원문은 저장소에 넣거나 재배포하지 않습니다.
@@ -126,7 +125,7 @@ npm run pack  # dist/ku-schedule-builder-<버전>.zip
 
 - Works only on Korea University's site. Other schools need changes to the site addresses, period table, page selectors and syllabus parser (see the table above).
 - Reads exam dates from syllabi and flags same-day exam clashes.
-- Never registers for you, never sends requests to the school during the registration window, never asks for your password. All data stays in your browser.
+- Never registers for you and never asks for your password. All data stays in your browser.
 - Ideas borrowed from NUSMods, SNUTT, Coursicle and US university schedule builders.
 
 Install: download the zip from Releases, unzip, open `chrome://extensions`, turn on Developer mode, click **Load unpacked**, pick the folder.

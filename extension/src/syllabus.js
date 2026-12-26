@@ -44,7 +44,7 @@ export async function analyzeSection(row, { net, term, pdfjs }) {
   let p;
   try { p = await net.plan(row); }
   catch (e) {
-    const why = e.code === "BLOCKED" ? e.message : `수집 실패(${e.message}) · 다시 시도`;
+    const why = `수집 실패(${e.message}) · 다시 시도`;
     return { code, name: row.COUR_NM, result: [{ exam: "-", state: "!", why }], policy: [], quiz: [], alt: [], tasks: [], issues: [why] };
   }
   const units = unitsFromPlan(p);

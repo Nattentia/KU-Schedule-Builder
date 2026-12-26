@@ -4,7 +4,7 @@ import { apply } from "./src/state.js";
 // 사이드 패널이 없는 브라우저(웨일 등)에서는 아이콘을 누르면 플래너를 탭으로 연다.
 if (chrome.sidePanel?.setPanelBehavior) chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
 else chrome.action.onClicked.addListener(() => chrome.tabs.create({ url: "ui/panel.html?full" }));
-// 설치 직후 플래너를 한 번 열어 학교 일정표를 받아 둔다(일정표가 없으면 과목조회에 ☆를 붙이지 않음).
+// 설치 직후 플래너를 한 번 열어 과목 목록을 받고 계획할 학기를 정해 둔다(학기가 없으면 과목조회에 ☆를 붙이지 않음).
 // 설치·업데이트 때 이미 열려 있는 학교 탭에 새 별 스크립트를 넣는다. 안 넣으면 그 탭의 옛 스크립트는 확장과 끊겨 새로고침 전까지 별이 안 눌린다.
 chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   if (reason === "install") chrome.tabs.create({ url: "ui/panel.html?full" });
