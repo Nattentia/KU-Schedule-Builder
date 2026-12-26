@@ -4,8 +4,12 @@
 // 확장이 업데이트되면 이 탭의 옛 스크립트는 확장과 끊긴다(chrome.runtime.id 없음). 끊긴 쪽은 스스로 멈추고,
 // background가 넣어 준 새 스크립트가 옛 별을 지우고 다시 붙인다.
 (() => {
+  // 한 탭에 두 번 들어올 수 있다(탭이 열리는 순간 설치·브라우저 업데이트 → background도 넣음). 둘 다 살아 있으면 클릭 한 번이 담기+취소가 되므로 앞의 것을 멈춘다
+  globalThis.cpStop?.();
+  globalThis.cpStop = () => { stopped = true; stop(); };
+  let stopped = false;
   let term = null, dataTerm = null, plan = null, active = false, timer = 0;
-  const alive = () => Boolean(chrome.runtime?.id);
+  const alive = () => !stopped && Boolean(chrome.runtime?.id);
   // src/state.js sectionOn과 같은 규칙(content script는 모듈을 못 불러 옮겨 둠): 지금 보는 목록에서 그 분반이 담겨 있으면 켜짐
   const sectionOn = (c, cls, list) => {
     if (!c) return false;

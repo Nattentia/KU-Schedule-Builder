@@ -31,18 +31,18 @@ export function createNet({ fetch, store, now = () => new Date() }) {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   /** 모든 요청의 단일 관문 */
-  function gate(cacheKey, ttlDays, doFetch) {
+  function gate(cacheKey, ttlDays, doFetch, wait = 30000) {
     const run = async () => {
       const hit = await store.get(cacheKey);
       if (hit && (ttlDays === Infinity || now().getTime() - hit.at < ttlDays * 864e5)) return hit.v;
       if (hit && Date.now() < down) return hit.v;                   // 방금 서버가 응답하지 않았으면 1분간은 받아 둔 것을 바로 쓴다
-      const wait = 500 - (Date.now() - last);
-      if (wait > 0) await sleep(wait);
+      const gap = 500 - (Date.now() - last);
+      if (gap > 0) await sleep(gap);
       last = Date.now();
       let v;
-      // 신청 당일처럼 서버가 느리면 오래 기다리지 않는다: 받아 둔 것이 있으면 8초, 없으면 30초
-      try { v = await doFetch(AbortSignal.timeout(hit ? 8000 : 30000)); }
-      catch (e) { if (!hit) throw e; down = Date.now() + 60000; return hit.v; }   // 인터넷이 끊겼거나 서버 오류면 오래된 캐시라도 쓴다(작년 목록으로 잘못 넘어가지 않게)
+      // 신청 당일처럼 서버가 느리면 오래 기다리지 않는다: 받아 둔 것이 있으면 8초, 없으면 wait(기본 30초)
+      try { v = await doFetch(AbortSignal.timeout(hit ? 8000 : wait)); }
+      catch (e) { if (hit || !e.answered) down = Date.now() + 60000; if (hit) return hit.v; throw e; }   // 인터넷이 끊겼거나 서버 오류면 오래된 캐시라도 쓴다(작년 목록으로 잘못 넘어가지 않게)
       await store.set(cacheKey, { at: now().getTime(), v });
       return v;
     };
@@ -56,20 +56,23 @@ export function createNet({ fetch, store, now = () => new Date() }) {
     if (!r.ok) throw new Error(`HTTP ${r.status} ${url}`);
     return r.json();
   };
-  const lectOk = (res) => { if (res.code !== "200") throw Object.assign(new Error(res.message || "목록 조회 실패"), { code: res.code }); return res; };
+  const lectOk = (res) => { if (res.code !== "200") throw Object.assign(new Error(res.message || "목록 조회 실패"), { code: res.code, answered: true }); return res; };
 
   return {
     /** 학사일정 HTML. 기본은 현재 학기 화면, q='?cYear=..&hakGi=..&srCategoryId1=..'는 그 페이지의 학기선택과 같은 요청 */
     registrarHtml: (q = "") => gate(`registrar${q}`, 1, async (signal) => (await fetch(REGISTRAR + "/eduinfo/affairs/schedule.do" + q, { signal })).text()),
 
-    /** 개설과목 전체(이수구분 6종) */
-    async catalog(year, termCode) {
+    /** 그 학기 목록을 받아 둔 적이 있나(요청 없음) */
+    hasCatalog: async (year, termCode) => Boolean(await store.get(`lect:${year}${termCode}:00`)),
+
+    /** 개설과목 전체(이수구분 6종). wait: 받아 둔 것이 없을 때 기다릴 시간 */
+    async catalog(year, termCode, wait) {
       const rows = new Map();
       for (const div of ["00", "24", "01", "30", "41", "71"]) {
         // 오류 응답은 저장하지 않는다(받아 둔 목록을 덮거나, 새 목록이 나온 뒤에도 하루 동안 '없음'으로 남지 않게)
         const res = await gate(`lect:${year}${termCode}:${div}`, 1, async (signal) => lectOk(await postJson(`${SUGANG}/d/v/lectHakbu?fake=${Date.now()}`, {
           pYear: year, pTerm: termCode, pCampus: "1", pGradCd: "0136", pCourDiv: div, pCol: "", pDept: "", pCredit: "", pDay: "",
-          pStartTime: "", pEndTime: "", pProf: "", pCourCd: "", pCourNm: "", strYear: year, strTerm: termCode }, signal)));
+          pStartTime: "", pEndTime: "", pProf: "", pCourCd: "", pCourNm: "", strYear: year, strTerm: termCode }, signal)), wait);
         for (const x of lectOk(res).rows) rows.set(x.PARAMS, x);
       }
       return [...rows.values()];
@@ -135,7 +138,8 @@ export async function pruneCache(store, keepTerms) {
  */
 export async function pickCatalog(net, { year, code }) {
   try {
-    const rows = await net.catalog(year, code);
+    // 작년 목록이라도 받아 둔 것이 있으면 새 목록을 오래 기다리지 않는다
+    const rows = await net.catalog(year, code, (await net.hasCatalog(year - 1, code)) ? 8000 : undefined);
     if (rows.length) return { rows, year, lastYear: false };
   } catch { /* 아직 공개 전이거나 못 받음 → 작년 목록 */ }
   try { return { rows: await net.catalog(year - 1, code), year: year - 1, lastYear: true }; }
