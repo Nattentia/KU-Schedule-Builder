@@ -1,11 +1,15 @@
 // 학교 과목조회 표의 각 줄 맨 앞에 담기 별(☆/★)만 붙인다. 네트워크·학교 폼·신청 동작에 손대지 않는다.
 // 학교 페이지 배율은 건드리지 않는다(사이드 패널을 열어도 원래 비율, Ctrl+휠 확대는 사용자 몫).
-// 별은 수강신청 기간에도 붙인다(신청 기간에도 계획을 많이 세우므로, 별은 이 PC 저장소에만 쓰고 학교 서버에 요청하지 않는다).
+// 별은 이 PC 저장소에만 쓰고 학교 서버에 요청하지 않는다.
 // 확장이 업데이트되면 이 탭의 옛 스크립트는 확장과 끊긴다(chrome.runtime.id 없음). 끊긴 쪽은 스스로 멈추고,
 // background가 넣어 준 새 스크립트가 옛 별을 지우고 다시 붙인다.
 (() => {
+  // 한 탭에 두 번 들어올 수 있다(탭이 열리는 순간 설치·브라우저 업데이트 → background도 넣음). 둘 다 살아 있으면 클릭 한 번이 담기+취소가 되므로 앞의 것을 멈춘다
+  globalThis.cpStop?.();
+  globalThis.cpStop = () => { stopped = true; stop(); };
+  let stopped = false;
   let term = null, dataTerm = null, plan = null, active = false, timer = 0;
-  const alive = () => Boolean(chrome.runtime?.id);
+  const alive = () => !stopped && Boolean(chrome.runtime?.id);
   // src/state.js sectionOn과 같은 규칙(content script는 모듈을 못 불러 옮겨 둠): 지금 보는 목록에서 그 분반이 담겨 있으면 켜짐
   const sectionOn = (c, cls, list) => {
     if (!c) return false;

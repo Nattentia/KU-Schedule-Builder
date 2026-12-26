@@ -31,8 +31,6 @@ const S = {
   local: { detail: null, query: "", toast: null, favPicks: {}, maxError: "", pop: null, hover: null, choose: null, slot: null, gone: null }, jobId: 0,
 };
 
-const blocked = () => (S.schedule?.windows ?? []).some(([a, b]) => a <= kstNow() && kstNow() <= b);
-
 async function boot() {
   document.body.classList.toggle("full", FULL);
   let rows = [];
@@ -42,8 +40,7 @@ async function boot() {
     S.termId = `${t.year}-${t.code}`;
     const store = idbStore();
     S.net = createNet({ fetch: (...a) => fetch(...a), store });
-    try { await setKeys({ schedule: { windows: await S.net.loadSchedule(), at: Date.now() }, term: S.termId }); }
-    catch { await setKeys({ term: S.termId }); }
+    await setKeys({ term: S.termId });
     const pick = await pickCatalog(S.net, t);
     rows = pick.rows;
     S.lastYear = pick.lastYear;
@@ -51,7 +48,7 @@ async function boot() {
     S.dataId = `${year}-${t.code}`;
     await setKeys({ dataTerm: S.dataId });   // 과목조회 화면이 다른 학기 목록이면 별을 누를 때 알려 주려고
     // 지난 학기 캐시 정리: 학교 응답은 지금 두 학기 것만, 판정 결과는 지금 목록 학기 것만 남긴다(저장본은 자기 사본이 있음).
-    // 목록을 실제로 받았을 때만(신청 기간에 막혔거나 못 받았으면 어느 학기가 맞는지 모르므로 지우지 않음)
+    // 목록을 실제로 받았을 때만(못 받았으면 어느 학기가 맞는지 모르므로 지우지 않음)
     if (pick.rows.length) {
       pruneCache(store, [`${t.year}${t.code}`, `${year}${t.code}`]).catch(() => {});
       getAll().then((all) => chrome.storage.local.remove(Object.keys(all).filter((k) => k.startsWith("ana:") && !k.startsWith(`ana:${S.dataId}:`)))).catch(() => {});
@@ -102,7 +99,6 @@ async function loadTerm(year, code) {
 async function refresh() {
   const all = await getAll();
   S.plan = all[`plan:${S.termId}`] ?? emptyPlan();
-  S.schedule = all.schedule;
   const pre = `ana:${S.dataId}:`;
   S.ana = Object.fromEntries(Object.entries(all).filter(([k, v]) => k.startsWith(pre) && v?.v === ANA_V).map(([k, v]) => [k.slice(pre.length), v]));
   // 후보는 '후보 생성'을 눌러야 다시 만든다(창을 처음 열 때, 다른 창에서 생성했을 때만 자동). 담기·순위·한도를 바꾸면 버튼만 켜진다.
@@ -159,10 +155,9 @@ const offOfCourse = (c, course) => offOf(c, course.sections.map((s) => s.cls), S
 const ANA_V = 2;
 let pdfjs;
 async function collect() {
-  if (!inExtension || S.collecting || !S.term || blocked()) return;
+  if (!inExtension || S.collecting || !S.term) return;
   S.collecting = true;
   const tried = new Set();
-  let stopped = false;
   try {
     await navigator.locks.request("school-net", async () => {
       for (const { code, s } of todo()) {
@@ -172,7 +167,6 @@ async function collect() {
         pdfjs ??= await import("../vendor/pdfjs/pdf.min.mjs").then((m) => { m.GlobalWorkerOptions.workerSrc = chrome.runtime.getURL("vendor/pdfjs/pdf.worker.min.mjs"); return m; });
         const r = await analyzeSection(s.row, { net: S.net, term: S.term, pdfjs });
         const why = r.result[0]?.why ?? "";
-        if (/수강신청 기간/.test(why)) { stopped = true; break; }
         if (r.result.length === 1 && why.startsWith("수집 실패")) { S.failed[`${code}-${s.cls}`] = why; render(); continue; }
         await setKeys({ [key]: { v: ANA_V, at: Date.now(), result: r.result.map(({ exam, state, date, time, why: w, evidence }) => ({ exam, state, date, time, why: w, ev: evidence?.[0]?.slice(0, 120) })),
           alt: r.alt, tasks: r.tasks, quiz: r.quiz.map(({ date, week, text }) => ({ date, week, text: text.slice(0, 60) })) } });
@@ -180,7 +174,7 @@ async function collect() {
     });
   } finally { S.collecting = false; }
   // 읽는 동안 새로 담은 과목은 이번 차례에 없었다: 남은 것이 있으면 바로 이어서 읽는다(다시 열 필요 없음)
-  if (!stopped && [...todo()].some(({ code, s }) => !tried.has(`${code}-${s.cls}`))) collect();
+  if ([...todo()].some(({ code, s }) => !tried.has(`${code}-${s.cls}`))) collect();
 }
 function* todo() {
   const codes = [...S.plan.bar, ...Object.keys(S.plan.courses).filter((c) => !S.plan.bar.includes(c))];
@@ -221,18 +215,44 @@ const usedCls = (c) => (c.pick ? [c.pick] : c.bundle.cls);
 const profText = (c) => (c.pick ? c.sections.find((s) => s.cls === c.pick)?.profs.join(", ") : c.sections.map((s) => s.profs.join(", ")).join(" / ")) ?? "";
 
 // ── 그리기 ──
+// 한글을 조합하는 중이나 마우스를 누르고 있는 중에 화면을 갈아 끼우면 글자가 깨지고 클릭이 사라진다 → 그동안은 미뤘다가 그린다.
+const hold = { ime: false, press: false, pending: false };
+const flush = () => { if (hold.pending && !hold.ime && !hold.press) render(); };
+document.addEventListener("compositionstart", () => { hold.ime = true; });
+document.addEventListener("compositionend", () => { hold.ime = false; setTimeout(flush, 300); });   // 다음 글자 조합이 바로 이어질 수 있어 잠깐 기다린다
+document.addEventListener("pointerdown", () => { hold.press = true; });
+document.addEventListener("click", () => { hold.press = false; }, true);                            // 클릭 처리 안의 render는 바로 그린다
+const release = () => setTimeout(() => { hold.press = false; flush(); }, 0);                        // 0: click이 먼저 처리되게
+for (const t of ["pointerup", "pointercancel"]) document.addEventListener(t, release);
+addEventListener("blur", release);
+
 function render() {
   if (!S.loaded) return;
+  if (hold.ime || hold.press) { hold.pending = true; return; }
+  hold.pending = false;
   const focus = document.activeElement?.dataset?.focus;
-  const v = view();
-  const exByCode = new Map((v.courses ?? []).map((c) => [c.code, examsOf(usedCls(c), c.ana)]));
-  const clashes = examClashes(exByCode);
+  const { v, exByCode, clashes } = model();
   document.getElementById("app").innerHTML = FULL
     ? `${headHtml(v)}<div class="cols"><div class="col">${gridHtml(v)}</div><div class="col">${listHtml(v, exByCode, clashes)}</div><div class="col">${examPanelHtml(v, exByCode)}</div></div>${footHtml()}`
     : `${headHtml(v)}${gridHtml(v)}${listHtml(v, exByCode, clashes)}${footHtml()}`;
   const f = focus && document.querySelector(`[data-focus="${CSS.escape(focus)}"]`);
   if (f) { f.focus(); if (f.tagName === "INPUT" && f.type !== "checkbox") f.selectionStart = f.selectionEnd = f.value.length; }
   if (!FULL && !S.fitting && fitGrid()) { S.fitting = true; render(); S.fitting = false; }
+}
+
+function model() {
+  const v = view();
+  const exByCode = new Map((v.courses ?? []).map((c) => [c.code, examsOf(usedCls(c), c.ana)]));
+  return { v, exByCode, clashes: examClashes(exByCode) };
+}
+
+/** 검색어를 치는 동안: 검색창은 그대로 두고 그 아래만 바꾼다(한글 조합이 끊기지 않게) */
+function renderResults() {
+  const q = document.getElementById("q"), t = document.createElement("template"), { v, exByCode, clashes } = model();
+  t.innerHTML = listHtml(v, exByCode, clashes);
+  while (q.nextSibling) q.nextSibling.remove();
+  const next = t.content.getElementById("q");
+  while (next.nextSibling) q.parentNode.append(next.nextSibling);
 }
 
 /**
@@ -254,13 +274,11 @@ function fitGrid() {
 
 // [짧은 표시, 설명]. 패널은 학기 옆 작은 표시(설명은 마우스·보조기술), 전체보기는 설명 줄까지.
 // [짧은 표시, 설명, (누르면 할 일)]
-// 이전 학기 목록으로 연습한 과목: 새 학기 목록이 나왔으면 '옮기기'(학수번호는 남기고 분반 초기화), 아직 작년 목록인데 신청 기간이면 '지우기' 경고
-const oldInPlan = () => (!S.lastYear || blocked() ? oldCourses(S.plan, S.termId) : []);
+// 이전 학기 목록으로 연습한 과목: 새 학기 목록이 나왔으면 '옮기기'(학수번호는 남기고 분반 초기화)
+const oldInPlan = () => (S.lastYear ? [] : oldCourses(S.plan, S.termId));
 const rebaseKeep = () => oldInPlan().filter((c) => S.courses.get(c));
 const termNotes = () => [
-  blocked() && ["신청 기간", "수강신청 기간: 학교 서버에 접속하지 않고 저장된 정보로 보는 중"],
-  oldInPlan().length && !S.lastYear && [`새 학기로 옮기기 ${oldInPlan().length}`, `${termName(S.termId)} 과목 목록이 나왔음: 이전 학기 목록으로 담은 과목 ${oldInPlan().length}개를 옮김 · 새 목록에 있는 ${rebaseKeep().length}개는 학수번호만 남기고 분반 선택을 초기화, 없는 ${oldInPlan().length - rebaseKeep().length}개는 뺌(되돌리기 가능)`, "rebase"],
-  oldInPlan().length && S.lastYear && [`이전 학기 ${oldInPlan().length}개 지우기`, `신청 기간: 이전 학기 정보로 담은 과목 ${oldInPlan().length}개(${oldInPlan().map(courseName).join(", ")})는 실제 개설·시간과 다를 수 있음`, "clearOld"],
+  oldInPlan().length && [`새 학기로 옮기기 ${oldInPlan().length}`, `${termName(S.termId)} 과목 목록이 나왔음: 이전 학기 목록으로 담은 과목 ${oldInPlan().length}개를 옮김 · 새 목록에 있는 ${rebaseKeep().length}개는 학수번호만 남기고 분반 선택을 초기화, 없는 ${oldInPlan().length - rebaseKeep().length}개는 뺌(되돌리기 가능)`, "rebase"],
   S.lastYear && ["작년", `${S.termId.slice(0, 6)}학기 과목 정보가 아직 없어 작년 정보로 보는 중`],
   inExtension && !S.term && ["시험 판정 안 함", "학사일정을 읽지 못해 시험 날짜를 판정하지 않음"],
   !inExtension && ["미리보기", "미리보기: 개발용 2026-2 과목 목록, 학교 서버 요청 없음"],
@@ -344,7 +362,7 @@ function examLine(code, ex, clash, short = false) {
   if (!inExtension) return `<span class="muted">${short ? "시험 판정 없음" : "미리보기: 시험 판정 없음"}</span>`;
   if (!S.term) return `<span class="muted">시험 정보 없음</span>`;
   if (ex.failed) return `<span class="warn">읽기 실패</span> <button class="link" data-act="retry" data-code="${esc(code)}">다시</button>`;
-  if (ex.pending) return `<span class="muted">${blocked() ? (short ? "시험: 신청 기간 뒤 확인" : "신청 기간이라 시험 정보를 새로 읽지 않음 · 기간 뒤 자동 확인") : "시험 확인 중"}</span>`;
+  if (ex.pending) return `<span class="muted">시험 확인 중</span>`;
   const parts = ex.items.map((x) => examText(x, short)).map((t) => `<span class="${t.tone}">${S.lastYear && !short ? "작년 " : ""}${esc(t.text)}</span>`);
   for (const c of clash ?? []) parts.push(`<span class="bad">${short ? "겹침" : "시험 겹침"} ${+c.date.slice(5, 7)}/${+c.date.slice(8)}${short ? "" : ` ${esc(courseName(c.other))}`}</span>`);
   return parts.join(" · ") || `<span class="muted">시험 정보 없음</span>`;
@@ -439,7 +457,7 @@ function detailHtml(code, v) {
             ${extrasHtml(ana(s.cls))}
             ${s.note ? `<div class="sub note">${esc(s.note)}</div>` : ""}</div>
           ${mine ? `<label class="incl"><input type="checkbox" data-act="incl" data-code="${esc(code)}" data-cls="${esc(s.cls)}" ${off ? "" : "checked"} data-focus="incl-${esc(s.cls)}">포함</label>` : ""}
-          ${blocked() ? "" : `<a class="link" href="${esc(syllabusUrl(s.row))}" target="_blank" rel="noopener">원문↗</a>`}
+          <a class="link" href="${esc(syllabusUrl(s.row))}" target="_blank" rel="noopener">원문↗</a>
         </li>`;
       }).join("")}</ul></div>`).join("")}
     ${mine ? `<button class="danger icon" data-act="remove" data-code="${esc(code)}" title="담기 취소" aria-label="${esc(name)} 담기 취소" data-focus="remove">${ICON.trash}</button>` : ""}
@@ -568,12 +586,12 @@ document.addEventListener("click", async (e) => {
     await cmd("rebase", { term: S.termId, keep: rebaseKeep() });
     toast(`이전 학기 과목 ${codes.length}개를 새 학기로 옮김`, { op: "restoreCourses", args: saved });
   }
-  if (act === "clearAll" || act === "clearOld") {
-    const codes = act === "clearAll" ? Object.keys(p.courses) : oldInPlan();
+  if (act === "clearAll") {
+    const codes = Object.keys(p.courses);
     const saved = { courses: Object.fromEntries(codes.map((c) => [c, p.courses[c]])), bar: p.bar };
     S.local.detail = null;
     await cmd("removeMany", { codes });
-    toast(act === "clearAll" ? `담은 과목 ${codes.length}개를 모두 비움` : `이전 학기 과목 ${codes.length}개를 지움`, { op: "restoreCourses", args: saved });
+    toast(`담은 과목 ${codes.length}개를 모두 비움`, { op: "restoreCourses", args: saved });
   }
   if (act === "remove") {
     const data = p.courses[code], inBar = p.bar.includes(code);
@@ -617,7 +635,7 @@ function renderGrid() {
   if (!w || !S.loaded) return;
   w.outerHTML = gridHtml(view());
 }
-document.addEventListener("input", (e) => { if (e.target.id === "q") { S.local.query = e.target.value; render(); } });
+document.addEventListener("input", (e) => { if (e.target.id === "q") { S.local.query = e.target.value; renderResults(); } });
 
 function setMax(raw) {
   const value = Number(String(raw).trim());

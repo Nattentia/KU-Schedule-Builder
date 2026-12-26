@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "시간표 플래너 (비공식)",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "비공식 개인용 시간표·시험 일정 플래너. 학교 과목조회·강의계획서를 읽기만 하고, 수강신청은 하지 않습니다. 모든 데이터는 이 PC에만 저장됩니다.",
   "minimum_chrome_version": "116",
   "permissions": ["storage", "sidePanel", "scripting"],

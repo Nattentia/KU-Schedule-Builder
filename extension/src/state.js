@@ -13,7 +13,7 @@ const without = (obj, k) => { const o = { ...obj }; delete o[k]; return o; };
 
 // 각 op: (plan, args, now) → 새 plan. 인자는 여기서 검증한다(학교 페이지에서 온 명령도 같은 길을 지남).
 export const OPS = {
-  // from: 담을 때 본 과목 목록의 학기('2026-1R'). 신청 기간에 이전 학기 정보로 담은 과목을 가려내려고 기억한다
+  // from: 담을 때 본 과목 목록의 학기('2026-1R'). 이전 학기 정보로 담은 과목을 가려내려고 기억한다
   add(p, { code, from }, now) {
     need(CODE.test(code) && (from === undefined || LIST.test(from)), `과목 ${code}`);
     if (p.courses[code]) return p;
